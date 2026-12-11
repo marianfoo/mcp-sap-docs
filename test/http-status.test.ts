@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, realpathSync, symlinkSync, writ
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import Database from "better-sqlite3";
 
 const project = process.cwd();
@@ -27,7 +28,7 @@ async function startServer(variant: string, content: "abap" | "unrelated" | "emp
   cpSync(path.join(project, "dist/src"), path.join(fixture, "dist/src"), { recursive: true });
   cpSync(path.join(project, "config"), path.join(fixture, "config"), { recursive: true });
   cpSync(path.join(project, "package.json"), path.join(fixture, "package.json"));
-  symlinkSync(path.join(project, "node_modules"), path.join(fixture, "node_modules"));
+  symlinkSync(path.join(project, "node_modules"), path.join(fixture, "node_modules"), "junction");
   mkdirSync(path.join(fixture, "dist/data"), { recursive: true });
   if (content !== "missing") {
     const db = new Database(path.join(fixture, "dist/data/docs.sqlite"));
@@ -46,7 +47,7 @@ async function startServer(variant: string, content: "abap" | "unrelated" | "emp
   await new Promise<void>(resolve => portServer.listen(0, "127.0.0.1", resolve));
   const port = (portServer.address() as { port: number }).port;
   await new Promise<void>(resolve => portServer.close(() => resolve()));
-  child = spawn(process.execPath, ["--import", preload, path.join(fixture, "dist/src/http-server.js")], {
+  child = spawn(process.execPath, ["--import", pathToFileURL(preload).href, path.join(fixture, "dist/src/http-server.js")], {
     cwd: fixture,
     env: { ...process.env, PORT: String(port), MCP_VARIANT: variant, MCP_PRELOAD_EMBEDDINGS: "false" },
     stdio: ["ignore", "pipe", "pipe"]

@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
 
 const project = process.cwd();
@@ -39,7 +40,7 @@ describe("stdio transport", () => {
       };
     `);
 
-    child = spawn(process.execPath, ["--import", preload, "dist/src/server.js"], {
+    child = spawn(process.execPath, ["--import", pathToFileURL(preload).href, "dist/src/server.js"], {
       cwd: project,
       env: {
         ...process.env,
