@@ -46,6 +46,18 @@ beforeEach(() => {
   mocks.help.mockResolvedValue({ results: [] });
 });
 
+it('releases online search timers after success or failure so shutdown can finish', async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.help.mockRejectedValueOnce(new Error('offline'));
+    await search('query', { includeOnline: true });
+    expect(mocks.help).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe('lexical and semantic score fusion', () => {
   it('changes the order when all candidates have embeddings and the semantic ranks disagree', async () => {
     mocks.rows.push(row('third'));
