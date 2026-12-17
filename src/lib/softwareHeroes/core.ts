@@ -12,6 +12,7 @@ export interface SoftwareHeroesApiOptions {
   client?: string;
   /** Request timeout in milliseconds (default: from env or 10000) */
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 /** Screen item returned by some API methods (e.g., START_SEARCH) */
@@ -231,7 +232,7 @@ export async function callSoftwareHeroesApi(
         "X-Client": client,
       },
       body: formBody.toString(),
-      signal: controller.signal,
+      signal: options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal,
     });
 
     clearTimeout(timeoutId);
@@ -252,6 +253,7 @@ export async function callSoftwareHeroesApi(
   } catch (error: any) {
     clearTimeout(timeoutId);
 
+    if (options.signal?.aborted) throw error;
     if (error.name === "AbortError") {
       throw new Error(`Software Heroes API timeout after ${timeoutMs}ms`);
     }

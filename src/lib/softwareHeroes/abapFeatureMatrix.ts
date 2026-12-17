@@ -122,7 +122,7 @@ const parseStatus = (cellText: string): FeatureStatus => {
  * Fetch the ABAP Feature Matrix HTML content from Software Heroes API
  * Always fetches full content in English
  */
-async function fetchAbapFeatureMatrixHtml(): Promise<string> {
+async function fetchAbapFeatureMatrixHtml(signal?: AbortSignal): Promise<string> {
   // Always fetch full matrix in English
   const dataParams: Record<string, string> = {
     id_user: "",
@@ -141,7 +141,7 @@ async function fetchAbapFeatureMatrixHtml(): Promise<string> {
     zid_area: "ALL",
   };
 
-  const response = await callSoftwareHeroesApi("CUST_API", dataParams);
+  const response = await callSoftwareHeroesApi("CUST_API", dataParams, { signal });
 
   if (!response.status) {
     throw new Error(`Software Heroes API returned error: ${response.msg}`);
@@ -358,10 +358,10 @@ function countFeatures(matrix: ParsedFeatureMatrix): number {
  * Tries the live API first; on failure falls back to the disk cache.
  * Never throws – errors are logged so the server always starts.
  */
-export async function prefetchFeatureMatrix(): Promise<void> {
+export async function prefetchFeatureMatrix(signal?: AbortSignal): Promise<void> {
   try {
     console.log("🚀 [FeatureMatrix] Prefetching matrix at startup...");
-    const html = await fetchAbapFeatureMatrixHtml();
+    const html = await fetchAbapFeatureMatrixHtml(signal);
     const matrix = parseAbapFeatureMatrix(html);
 
     matrixCache.set(CACHE_KEY, matrix);
@@ -371,6 +371,7 @@ export async function prefetchFeatureMatrix(): Promise<void> {
     );
     return;
   } catch (apiError) {
+    if (signal?.aborted) return;
     console.error("⚠️ [FeatureMatrix] Prefetch API call failed:", apiError);
   }
 
