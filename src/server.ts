@@ -43,7 +43,8 @@ async function main() {
   BaseServerHandler.initializeMetadata();
 
   // Pre-warm the ABAP Feature Matrix (fire-and-forget, never blocks startup)
-  prefetchFeatureMatrix();
+  const prefetch = new AbortController();
+  prefetchFeatureMatrix(prefetch.signal);
   // Pre-load SAP Released Objects data (fire-and-forget, never blocks startup)
   prefetchReleasedObjects();
   // Pre-warm the UI5 Lib Diff data when the tool is enabled (fire-and-forget)
@@ -67,29 +68,36 @@ async function main() {
     logLevel: process.env.LOG_LEVEL,
     logFormat: process.env.LOG_FORMAT
   });
-  
+
   await srv.connect(new StdioServerTransport());
-  console.error("📚 MCP server ready (stdio) with Tools and Prompts support.");
-  
-  // Log successful startup
-  logger.info("MCP SAP Docs server ready and connected", {
-    transport: "stdio",
-    pid: process.pid
-  });
-  
+
   // Set up performance monitoring (every 10 minutes for stdio servers)
   const performanceInterval = setInterval(() => {
     logger.logPerformanceMetrics();
   }, 10 * 60 * 1000);
 
-  // Handle server shutdown
-  process.on('SIGINT', () => {
-    logger.info('Shutdown signal received, closing stdio server gracefully');
+  // Let Node drain the event loop. Forced exit can abort ONNX teardown on macOS.
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    prefetch.abort();
     clearInterval(performanceInterval);
-    logger.info('Stdio server shutdown complete');
-    process.exit(0);
+    await srv.close();
+    logger.info("Stdio server shutdown complete");
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+  process.stdin.once("end", shutdown);
+
+  console.error("📚 MCP server ready (stdio) with Tools and Prompts support.");
+
+  // Log successful startup
+  logger.info("MCP SAP Docs server ready and connected", {
+    transport: "stdio",
+    pid: process.pid
   });
-  
+
   // Log the port if we're running in HTTP mode (for debugging)
   if (process.env.PORT) {
     console.error(`📚 MCP server configured for port: ${process.env.PORT}`);

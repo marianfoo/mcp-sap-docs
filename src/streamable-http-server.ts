@@ -67,7 +67,8 @@ async function main() {
   BaseServerHandler.initializeMetadata();
 
   // Pre-warm the ABAP Feature Matrix (fire-and-forget, never blocks startup)
-  prefetchFeatureMatrix();
+  const prefetch = new AbortController();
+  prefetchFeatureMatrix(prefetch.signal);
 
   // Pre-warm the UI5 Lib Diff data when the tool is enabled (fire-and-forget)
   if (isToolEnabled("ui5LibDiff")) {
@@ -358,6 +359,7 @@ async function main() {
       console.error('Failed to start server:', error);
       process.exit(1);
     }
+    console.log(`📚 MCP Streamable HTTP Server listening on http://${MCP_HOST}:${MCP_PORT}`);
   });
 
   // Configure server timeouts for MCP connections
@@ -365,7 +367,6 @@ async function main() {
   server.keepAliveTimeout = 65_000;  // Bound idle HTTP keep-alive sockets
   server.headersTimeout = 70_000;    // Must remain greater than keepAliveTimeout
   
-  console.log(`📚 MCP Streamable HTTP Server listening on http://${MCP_HOST}:${MCP_PORT}`);
   console.log(`
 ==============================================
 MCP STREAMABLE HTTP SERVER
@@ -436,6 +437,7 @@ Health check: GET /health
   const shutdown = async (reason: string, exitCode: number) => {
     if (shuttingDown) return;
     shuttingDown = true;
+    prefetch.abort();
 
     logger.info('Shutdown requested, closing server gracefully', { reason });
     clearInterval(sessionSweepInterval);
@@ -447,8 +449,10 @@ Health check: GET /health
     await Promise.allSettled(activeSessions.map((record) => closeSession(record, "shutdown")));
 
     server.close();
+    server.closeAllConnections();
     logger.info('Server shutdown complete', { reason, exitCode });
-    process.exit(exitCode);
+    // Let Node finish native ONNX cleanup before exiting.
+    process.exitCode = exitCode;
   };
 
   // PM2 metrics are not always available. This in-process RSS watchdog is a

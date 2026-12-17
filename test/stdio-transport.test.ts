@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
 
 const project = process.cwd();
@@ -39,7 +40,7 @@ describe("stdio transport", () => {
       };
     `);
 
-    child = spawn(process.execPath, ["--import", preload, "dist/src/server.js"], {
+    child = spawn(process.execPath, ["--import", pathToFileURL(preload).href, "dist/src/server.js"], {
       cwd: project,
       env: {
         ...process.env,
@@ -86,8 +87,8 @@ describe("stdio transport", () => {
     expect(result.isError).not.toBe(true);
     expect(JSON.parse(result.content[0].text).matches.length).toBeGreaterThan(0);
 
-    child.kill("SIGINT");
-    await closed;
+    child.stdin.end();
+    expect(await closed, stderr).toEqual([0, null]);
     expect(stdout.endsWith("\n")).toBe(true);
     const messages = stdout.replace(/\r?\n$/, "").split(/\r?\n/).map(line => JSON.parse(line));
     expect(messages.map(message => message.id)).toEqual([1, 2, 3]);
@@ -96,5 +97,44 @@ describe("stdio transport", () => {
     expect(stderr).toContain("[ABAP_FEATURE_MATRIX]");
     expect(stderr).toContain("stdio fixture: API response");
     expect(stderr).toContain("stdio fixture: API debug");
+  });
+});
+
+// Windows terminates a child forcibly when the parent calls child.kill().
+describe.skipIf(process.platform === "win32")("server shutdown", () => {
+  it.each([
+    ["server", "SIGINT"],
+    ["server", "SIGTERM"],
+    ["streamable-http-server", "SIGINT"],
+    ["streamable-http-server", "SIGTERM"],
+  ] as const)("lets %s exit naturally on %s", async (entry, signal) => {
+    fixture = mkdtempSync(path.join(tmpdir(), "mcp-shutdown-"));
+    const preload = path.join(fixture, "offline.mjs");
+    // beforeExit is skipped by process.exit(), which can abort native ONNX teardown.
+    writeFileSync(preload, `
+      globalThis.fetch = (_url, { signal }) => new Promise((_, reject) => {
+        signal.addEventListener("abort", () => {
+          console.error("prefetch cancelled");
+          reject(signal.reason);
+        });
+      });
+      process.once("beforeExit", () => console.error("event loop drained"));
+    `);
+    child = spawn(process.execPath, ["--import", pathToFileURL(preload).href, "dist/src/" + entry + ".js"], {
+      env: { ...process.env, MCP_PRELOAD_EMBEDDINGS: "false", PORT: "0" },
+    });
+    closed = once(child, "close");
+    let stderr = "";
+    child.stderr.on("data", data => { stderr += data; });
+    const output = entry === "server" ? child.stderr : child.stdout;
+    for await (const line of createInterface({ input: output })) {
+      if (line.includes("MCP server ready") || line.includes("Streamable HTTP Server listening")) {
+        child.kill(signal);
+        break;
+      }
+    }
+    expect(await closed, stderr).toEqual([0, null]);
+    expect(stderr).toContain("prefetch cancelled");
+    expect(stderr).toContain("event loop drained");
   });
 });
