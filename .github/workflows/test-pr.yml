@@ -35,6 +35,8 @@ jobs:
         git -c core.longpaths=true submodule update --init --depth 1 -- sources/open-ux-tools
         npm run build:fts-only
         node --test test/openux-pinned-source.test.mjs
+    - name: Check stdio and HTTP fixtures on both platforms
+      run: npx vitest run test/stdio-transport.test.ts test/http-status.test.ts
 
   test:
     runs-on: ubuntu-latest
