@@ -25,7 +25,7 @@
 [submodule "sources/sap-tutorials"]
 	path = sources/sap-tutorials
 	url = https://github.com/sap-tutorials/Tutorials.git
-	branch = master
+	branch = main
 [submodule "sources/open-ux-tools"]
 	path = sources/open-ux-tools
 	url = https://github.com/SAP/open-ux-tools.git
